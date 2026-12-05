@@ -1,0 +1,2088 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bengkel CMS — Sistem Inventori & Scan Barcode Perusahaan</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    @keyframes scanLine {
+      0% { transform: translateY(0%); opacity: 0.9; }
+      50% { transform: translateY(100%); opacity: 1; }
+      100% { transform: translateY(0%); opacity: 0.9; }
+    }
+    .animate-scanline {
+      animation: scanLine 2.2s ease-in-out infinite;
+    }
+    @keyframes flashGreen {
+      0% { background-color: #d1fae5; }
+      100% { background-color: transparent; }
+    }
+    @keyframes flashRose {
+      0% { background-color: #ffe4e6; }
+      100% { background-color: transparent; }
+    }
+    .flash-in { animation: flashGreen 0.7s ease-out; }
+    .flash-out { animation: flashRose 0.7s ease-out; }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white;
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900 overflow-x-hidden">
+
+  <!-- Mobile Top Header -->
+  <header class="lg:hidden sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 flex items-center justify-between shadow-md">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center font-bold text-white shadow-sm">
+        <i data-lucide="wrench" class="w-4 h-4"></i>
+      </div>
+      <div>
+        <div class="font-bold text-sm leading-tight tracking-tight">Bengkel CMS</div>
+        <div class="text-[11px] text-slate-400">Inventori &amp; Barcode</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="mobile-quick-scan-btn" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold flex items-center gap-1.5 transition">
+        <i data-lucide="scan-barcode" class="w-3.5 h-3.5"></i>
+        <span>Scan</span>
+      </button>
+      <button id="mobile-menu-btn" type="button" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition" aria-label="Buka menu">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden lg:hidden"></div>
+
+  <!-- Sidebar Navigation -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 text-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 lg:static lg:min-h-screen transition-transform duration-200 ease-out shrink-0 shadow-xl lg:shadow-none">
+    <!-- Brand -->
+    <div class="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-950/50">
+          <i data-lucide="wrench" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-white text-base tracking-tight leading-tight">Bengkel CMS</h1>
+          <p class="text-[11px] text-slate-400 font-medium">Enterprise Workshop WMS</p>
+        </div>
+      </div>
+      <button id="close-sidebar-btn" type="button" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800" aria-label="Tutup menu">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <!-- Nav Links -->
+    <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <div class="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Menu Utama</div>
+      <button type="button" data-nav="dashboard" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+        <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+        <span>Dashboard</span>
+      </button>
+      <button type="button" data-nav="scanner" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
+        <span class="flex items-center gap-3">
+          <i data-lucide="scan-barcode" class="w-4 h-4 shrink-0"></i>
+          <span>Scan Masuk / Keluar</span>
+        </span>
+        <span id="nav-batch-badge" class="hidden px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-500 text-white tabular-nums">0</span>
+      </button>
+      <button type="button" data-nav="inventory" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
+        <span class="flex items-center gap-3">
+          <i data-lucide="package" class="w-4 h-4 shrink-0"></i>
+          <span>Master Sparepart</span>
+        </span>
+        <span id="nav-low-badge" class="hidden px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/20 text-amber-300 tabular-nums">0</span>
+      </button>
+      <button type="button" data-nav="history" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+        <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
+        <span>Riwayat Transaksi</span>
+      </button>
+      <button type="button" data-nav="labels" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition">
+        <i data-lucide="printer" class="w-4 h-4 shrink-0"></i>
+        <span>Cetak Label Barcode</span>
+      </button>
+    </nav>
+
+    <!-- Footer Controls -->
+    <div class="p-4 border-t border-slate-800 space-y-2.5">
+      <div class="flex items-center justify-between text-xs text-slate-400 px-1">
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>Scanner Siap</span>
+        </span>
+        <button id="sound-toggle-btn" type="button" class="flex items-center gap-1 text-slate-300 hover:text-white transition" title="Suara Beep Scanner">
+          <i data-lucide="volume-2" id="sound-icon" class="w-3.5 h-3.5"></i>
+          <span id="sound-label">Beep ON</span>
+        </button>
+      </div>
+      <div class="bg-slate-800/70 rounded-xl p-3 flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-slate-700 flex items-center justify-center text-xs font-bold text-indigo-300">AD</div>
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-semibold text-white truncate">Admin Gudang CMS</div>
+          <div class="text-[11px] text-slate-400 truncate">Divisi Sparepart &amp; Logistik</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Desktop Bar -->
+    <div class="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 id="page-title" class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Dashboard Inventori</h2>
+        <p id="page-subtitle" class="text-xs sm:text-sm text-slate-500">Ringkasan stok sparepart dan arus barang berbasis scan barcode</p>
+      </div>
+      <div class="flex items-center gap-2 sm:gap-2.5">
+        <button id="top-scan-in-btn" type="button" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs transition">
+          <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
+          <span>Scan Masuk</span>
+        </button>
+        <button id="top-scan-out-btn" type="button" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs transition">
+          <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+          <span>Scan Keluar</span>
+        </button>
+        <button id="export-csv-btn" type="button" class="hidden sm:flex px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs sm:text-sm font-medium items-center gap-1.5 transition" title="Ekspor Laporan CSV">
+          <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+          <span>Ekspor CSV</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Content Views -->
+    <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+
+      <!-- ================= VIEW 1: DASHBOARD ================= -->
+      <section id="view-dashboard" class="view-section space-y-6">
+        <!-- KPI Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Stok Gudang</span>
+              <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <i data-lucide="boxes" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div class="mt-3 flex items-baseline gap-2">
+              <span id="kpi-total-units" class="text-2xl font-bold text-slate-900 tabular-nums">0</span>
+              <span class="text-xs text-slate-500 font-medium">unit</span>
+            </div>
+            <div class="mt-1.5 text-xs text-slate-500">
+              <span id="kpi-total-skus" class="font-semibold text-slate-700 tabular-nums">0</span> SKU sparepart terdaftar
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Barang Masuk (Scan)</span>
+              <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div class="mt-3 flex items-baseline gap-2">
+              <span id="kpi-total-in" class="text-2xl font-bold text-emerald-700 tabular-nums">0</span>
+              <span class="text-xs text-emerald-600 font-medium">unit masuk</span>
+            </div>
+            <div class="mt-1.5 text-xs text-slate-500">
+              Dari <span id="kpi-count-in" class="font-semibold text-slate-700 tabular-nums">0</span> transaksi scan barcode
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Barang Keluar (Scan)</span>
+              <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div class="mt-3 flex items-baseline gap-2">
+              <span id="kpi-total-out" class="text-2xl font-bold text-rose-700 tabular-nums">0</span>
+              <span class="text-xs text-rose-600 font-medium">unit keluar</span>
+            </div>
+            <div class="mt-1.5 text-xs text-slate-500">
+              Dari <span id="kpi-count-out" class="font-semibold text-slate-700 tabular-nums">0</span> transaksi scan barcode
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Nilai Aset Inventori</span>
+              <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i data-lucide="wallet" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <div class="mt-3">
+              <span id="kpi-total-value" class="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">Rp 0</span>
+            </div>
+            <div class="mt-1.5 text-xs text-slate-500 flex items-center gap-1.5">
+              <span id="kpi-low-stock-text" class="font-semibold text-amber-600">0 item menipis</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chart + Low Stock Grid -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <!-- Movement Chart -->
+          <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="font-bold text-slate-900 text-base">Arus Barang Masuk vs Keluar</h3>
+                <p class="text-xs text-slate-500">Akumulasi unit hasil scan barcode 7 hari terakhir</p>
+              </div>
+              <div class="flex items-center gap-3 text-xs font-medium">
+                <span class="flex items-center gap-1.5 text-emerald-700"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Masuk</span>
+                <span class="flex items-center gap-1.5 text-rose-700"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Keluar</span>
+              </div>
+            </div>
+            <div class="relative h-72 w-full">
+              <canvas id="movement-chart"></canvas>
+            </div>
+          </div>
+
+          <!-- Low Stock Alert Panel -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="font-bold text-slate-900 text-base">Peringatan Stok Menipis</h3>
+                <p class="text-xs text-slate-500">Stok di bawah batas minimum</p>
+              </div>
+              <span id="low-stock-pill" class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold tabular-nums">0 Item</span>
+            </div>
+            <div id="low-stock-list" class="space-y-2.5 flex-1 overflow-y-auto max-h-72 pr-1"></div>
+          </div>
+        </div>
+
+        <!-- Recent Scan Activity -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-slate-900 text-base">Aktivitas Scan Barcode Terbaru</h3>
+              <p class="text-xs text-slate-500">Log real-time pergerakan barang masuk &amp; keluar</p>
+            </div>
+            <button id="view-all-history-btn" type="button" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">
+              <span>Lihat Semua</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-100">
+                <tr>
+                  <th class="px-5 py-3 font-semibold">Waktu</th>
+                  <th class="px-5 py-3 font-semibold">Tipe</th>
+                  <th class="px-5 py-3 font-semibold">Barcode &amp; Sparepart</th>
+                  <th class="px-5 py-3 font-semibold text-right">Qty Scan</th>
+                  <th class="px-5 py-3 font-semibold">Stok</th>
+                  <th class="px-5 py-3 font-semibold">PIC / Ref</th>
+                </tr>
+              </thead>
+              <tbody id="recent-activity-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 2: SCAN BARCODE (MASUK / KELUAR) ================= -->
+      <section id="view-scanner" class="view-section hidden space-y-6">
+        <!-- Mode Banner & Switcher -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Pilih Mode Operasional</span>
+              <h3 class="text-base sm:text-lg font-bold text-slate-900 mt-0.5">Hitung Barang Masuk &amp; Keluar via Scan Barcode</h3>
+            </div>
+            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl w-full md:w-auto">
+              <button id="mode-in-btn" type="button" class="px-4 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition">
+                <i data-lucide="arrow-down-left" class="w-4 h-4"></i>
+                <span>Barang Masuk (IN)</span>
+              </button>
+              <button id="mode-out-btn" type="button" class="px-4 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition">
+                <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                <span>Barang Keluar (OUT)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Main Scanner Grid -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <!-- Left: Scanner Input + Camera + Active Batch List (8 cols) -->
+          <div class="xl:col-span-8 space-y-5">
+            <!-- Hardware / Keyboard / Camera Input Box -->
+            <div id="scanner-input-card" class="bg-white rounded-2xl border-2 border-emerald-500/40 p-5 shadow-xs transition-colors">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                  <span id="scanner-mode-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span id="scanner-mode-label" class="text-sm font-bold text-emerald-700">Mode Aktif: BARANG MASUK (+Stok)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button id="toggle-camera-btn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+                    <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                    <span id="camera-btn-label">Buka Kamera Scan</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Barcode Input Form -->
+              <form id="barcode-scan-form" class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                  <i data-lucide="scan-barcode" class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                  <input
+                    id="barcode-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Arahkan scanner USB/Bluetooth atau ketik kode barcode lalu Enter..."
+                    class="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-sm sm:text-base font-mono font-semibold text-slate-900 outline-none transition"
+                  />
+                </div>
+                <div class="flex items-center gap-2">
+                  <div class="flex items-center border border-slate-300 rounded-xl bg-white px-2.5 py-1.5" title="Jumlah per 1x scan">
+                    <span class="text-xs text-slate-500 mr-1.5">Qty:</span>
+                    <input id="scan-qty-multiplier" type="number" min="1" max="999" value="1" class="w-12 text-center font-bold text-sm text-slate-900 outline-none tabular-nums" />
+                  </div>
+                  <button id="manual-scan-submit" type="submit" class="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition shrink-0">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    <span>Scan</span>
+                  </button>
+                </div>
+              </form>
+
+              <!-- Last Scanned Feedback Bar -->
+              <div id="last-scan-feedback" class="mt-3 hidden rounded-xl px-3.5 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-2"></div>
+
+              <!-- Camera Scanner Container -->
+              <div id="camera-panel" class="hidden mt-4 rounded-xl bg-slate-950 overflow-hidden border border-slate-800">
+                <div class="px-4 py-2.5 bg-slate-900 flex items-center justify-between text-xs text-slate-300">
+                  <span class="flex items-center gap-2 font-medium">
+                    <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                    <span id="camera-status-text">Menyiapkan kamera barcode...</span>
+                  </span>
+                  <button id="close-camera-btn" type="button" class="text-slate-400 hover:text-white font-semibold">Tutup</button>
+                </div>
+                <div class="relative h-56 sm:h-64 flex items-center justify-center bg-black overflow-hidden">
+                  <video id="camera-video" class="w-full h-full object-cover" playsinline muted></video>
+                  <!-- Viewfinder Overlay -->
+                  <div class="absolute inset-0 pointer-events-none flex items-center justify-center">
+                    <div class="w-64 h-36 border-2 border-indigo-400/80 rounded-xl relative overflow-hidden shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
+                      <div class="w-full h-0.5 bg-rose-500 shadow-[0_0_8px_#f43f5e] animate-scanline"></div>
+                    </div>
+                  </div>
+                  <div id="camera-fallback-msg" class="hidden absolute inset-0 bg-slate-900/95 p-5 flex flex-col items-center justify-center text-center">
+                    <i data-lucide="video-off" class="w-8 h-8 text-amber-400 mb-2"></i>
+                    <p id="camera-fallback-text" class="text-xs sm:text-sm text-slate-200 max-w-md"></p>
+                    <p class="text-[11px] text-slate-400 mt-1.5">Anda tetap bisa menggunakan Scanner USB/Bluetooth atau tombol Simulasi Scan Cepat di bawah.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Active Scan Batch Table -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 class="font-bold text-slate-900 text-base flex items-center gap-2">
+                    <span>Daftar Hasil Scan Aktif</span>
+                    <span id="batch-item-count-pill" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold tabular-nums">0 SKU</span>
+                  </h4>
+                  <p class="text-xs text-slate-500">Scan barcode yang sama berulang kali untuk menambah hitungan otomatis</p>
+                </div>
+                <button id="clear-batch-btn" type="button" class="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg transition disabled:opacity-40">
+                  Kosongkan Daftar
+                </button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                  <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-100">
+                    <tr>
+                      <th class="px-4 py-3 font-semibold">Sparepart &amp; Barcode</th>
+                      <th class="px-4 py-3 font-semibold text-center">Stok Awal</th>
+                      <th class="px-4 py-3 font-semibold text-center">Qty Scan</th>
+                      <th class="px-4 py-3 font-semibold text-center">Stok Akhir</th>
+                      <th class="px-4 py-3 font-semibold text-right">Subtotal</th>
+                      <th class="px-4 py-3 font-semibold text-center">Hapus</th>
+                    </tr>
+                  </thead>
+                  <tbody id="batch-table-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Quick Scan Simulator (Easy Testing Without Hardware) -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <h4 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+                    <i data-lucide="zap" class="w-4 h-4 text-amber-500"></i>
+                    <span>Simulasi Scan Cepat (Klik Kartu Barcode untuk Tes)</span>
+                  </h4>
+                  <p class="text-xs text-slate-500">Mensimulasikan bunyi &amp; input scanner barcode langsung ke mode aktif</p>
+                </div>
+                <input id="sim-filter-input" type="text" placeholder="Cari sparepart simulasi..." class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none w-full sm:w-52" />
+              </div>
+              <div id="quick-scan-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1"></div>
+            </div>
+          </div>
+
+          <!-- Right: Session Summary & Confirmation (4 cols) -->
+          <div class="xl:col-span-4 space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs sticky top-24 space-y-5">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <h4 class="font-bold text-slate-900 text-base">Ringkasan Perhitungan</h4>
+                <span id="summary-mode-badge" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">MASUK</span>
+              </div>
+
+              <!-- Live Totals -->
+              <div class="grid grid-cols-2 gap-3">
+                <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                  <div class="text-[11px] font-medium text-slate-500">Jenis Barang</div>
+                  <div id="summary-unique-skus" class="text-xl font-bold text-slate-900 tabular-nums mt-0.5">0</div>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                  <div class="text-[11px] font-medium text-slate-500">Total Unit Scan</div>
+                  <div id="summary-total-qty" class="text-xl font-bold text-indigo-600 tabular-nums mt-0.5">0</div>
+                </div>
+              </div>
+
+              <div class="rounded-xl bg-slate-900 text-white p-4 flex items-center justify-between">
+                <div>
+                  <div class="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Total Nilai Transaksi</div>
+                  <div id="summary-total-value" class="text-xl font-bold tabular-nums mt-0.5">Rp 0</div>
+                </div>
+                <i data-lucide="calculator" class="w-6 h-6 text-indigo-400"></i>
+              </div>
+
+              <!-- Transaction Metadata -->
+              <div class="space-y-3">
+                <div>
+                  <label for="tx-ref-input" class="block text-xs font-semibold text-slate-700 mb-1">No. Referensi (PO / Work Order)</label>
+                  <input id="tx-ref-input" type="text" placeholder="Contoh: PO-2026-014 atau WO-088" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none" />
+                </div>
+                <div>
+                  <label for="tx-pic-input" class="block text-xs font-semibold text-slate-700 mb-1">PIC / Nama Mekanik</label>
+                  <input id="tx-pic-input" type="text" value="Budi Santoso" placeholder="Nama petugas atau mekanik" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none" />
+                </div>
+                <div>
+                  <label for="tx-note-input" class="block text-xs font-semibold text-slate-700 mb-1">Catatan / No. Polisi (Opsional)</label>
+                  <textarea id="tx-note-input" rows="2" placeholder="Contoh: Servis berkala KT 1234 AB atau Restock Supplier" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 outline-none resize-none"></textarea>
+                </div>
+              </div>
+
+              <button id="confirm-batch-btn" type="button" class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span id="confirm-batch-label">Konfirmasi Barang Masuk</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 3: MASTER INVENTORI ================= -->
+      <section id="view-inventory" class="view-section hidden space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5 flex-1">
+            <div class="relative flex-1 min-w-[200px]">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input id="inv-search-input" type="text" placeholder="Cari nama sparepart, barcode, atau rak..." class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none" />
+            </div>
+            <select id="inv-category-filter" class="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white text-slate-700 outline-none focus:border-indigo-500">
+              <option value="ALL">Semua Kategori</option>
+            </select>
+            <select id="inv-status-filter" class="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white text-slate-700 outline-none focus:border-indigo-500">
+              <option value="ALL">Semua Status</option>
+              <option value="AMAN">Stok Aman</option>
+              <option value="MENIPIS">Stok Menipis</option>
+              <option value="HABIS">Stok Habis</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="add-item-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center gap-1.5 shadow-xs transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Tambah Sparepart</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-100">
+                <tr>
+                  <th class="px-5 py-3.5 font-semibold">Barcode &amp; Sparepart</th>
+                  <th class="px-4 py-3.5 font-semibold">Kategori / Rak</th>
+                  <th class="px-4 py-3.5 font-semibold text-center">Stok</th>
+                  <th class="px-4 py-3.5 font-semibold text-center">Total Masuk</th>
+                  <th class="px-4 py-3.5 font-semibold text-center">Total Keluar</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Harga Satuan</th>
+                  <th class="px-4 py-3.5 font-semibold text-center">Status</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 4: RIWAYAT TRANSAKSI ================= -->
+      <section id="view-history" class="view-section hidden space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-500 font-medium">Total Log Transaksi</div>
+              <div id="hist-total-logs" class="text-xl font-bold text-slate-900 tabular-nums mt-0.5">0</div>
+            </div>
+            <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"><i data-lucide="file-text" class="w-4 h-4"></i></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-500 font-medium">Akumulasi Masuk (Filter)</div>
+              <div id="hist-sum-in" class="text-xl font-bold text-emerald-700 tabular-nums mt-0.5">+0 unit</div>
+            </div>
+            <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="arrow-down-left" class="w-4 h-4"></i></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-500 font-medium">Akumulasi Keluar (Filter)</div>
+              <div id="hist-sum-out" class="text-xl font-bold text-rose-700 tabular-nums mt-0.5">-0 unit</div>
+            </div>
+            <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center"><i data-lucide="arrow-up-right" class="w-4 h-4"></i></div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5 flex-1">
+            <div class="relative flex-1 min-w-[200px]">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input id="hist-search-input" type="text" placeholder="Cari barcode, sparepart, PIC, atau No. WO/PO..." class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none" />
+            </div>
+            <select id="hist-type-filter" class="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white text-slate-700 outline-none focus:border-indigo-500">
+              <option value="ALL">Semua Tipe</option>
+              <option value="IN">Barang Masuk</option>
+              <option value="OUT">Barang Keluar</option>
+            </select>
+          </div>
+          <button id="hist-export-btn" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Unduh CSV</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-100">
+                <tr>
+                  <th class="px-5 py-3.5 font-semibold">Waktu &amp; ID</th>
+                  <th class="px-4 py-3.5 font-semibold">Tipe</th>
+                  <th class="px-4 py-3.5 font-semibold">Sparepart &amp; Barcode</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Qty Scan</th>
+                  <th class="px-4 py-3.5 font-semibold text-center">Perubahan Stok</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Nilai</th>
+                  <th class="px-4 py-3.5 font-semibold">PIC / Ref &amp; Catatan</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= VIEW 5: CETAK LABEL BARCODE ================= -->
+      <section id="view-labels" class="view-section hidden space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 class="font-bold text-slate-900 text-base">Generator &amp; Cetak Label Barcode Rak / Sparepart</h3>
+            <p class="text-xs text-slate-500">Pilih sparepart untuk dicetak ke stiker barcode atau langsung tes scan</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="select-all-labels-btn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition">
+              Pilih Semua
+            </button>
+            <button id="print-labels-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs transition">
+              <i data-lucide="printer" class="w-4 h-4"></i>
+              <span>Cetak Label Terpilih</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="print-area" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ================= MODAL: TAMBAH / EDIT SPAREPART ================= -->
+  <div id="item-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="item-modal-title" class="font-bold text-slate-900 text-base">Tambah Sparepart Baru</h3>
+        <button id="close-item-modal-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="item-form" class="p-6 space-y-4">
+        <input type="hidden" id="edit-item-id" />
+        <div>
+          <label for="form-barcode" class="block text-xs font-semibold text-slate-700 mb-1">Kode Barcode *</label>
+          <div class="flex gap-2">
+            <input id="form-barcode" type="text" required placeholder="Contoh: CMS-00123 atau 8991001..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm focus:border-indigo-500 outline-none" />
+            <button id="gen-barcode-btn" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Auto Generate</button>
+          </div>
+        </div>
+        <div>
+          <label for="form-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Sparepart *</label>
+          <input id="form-name" type="text" required placeholder="Contoh: Oli Mesin Yamalube Matic 0.8L" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 outline-none" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="form-category" class="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
+            <select id="form-category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:border-indigo-500 outline-none">
+              <option value="Pelumas & Oli">Pelumas &amp; Oli</option>
+              <option value="Sistem Rem">Sistem Rem</option>
+              <option value="Filter & Busi">Filter &amp; Busi</option>
+              <option value="Kelistrikan & Aki">Kelistrikan &amp; Aki</option>
+              <option value="Ban & Kaki-Kaki">Ban &amp; Kaki-Kaki</option>
+              <option value="Transmisi & Belt">Transmisi &amp; Belt</option>
+            </select>
+          </div>
+          <div>
+            <label for="form-rack" class="block text-xs font-semibold text-slate-700 mb-1">Lokasi Rak</label>
+            <input id="form-rack" type="text" required placeholder="Contoh: Rak A-01" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="form-stock" class="block text-xs font-semibold text-slate-700 mb-1">Stok Awal</label>
+            <input id="form-stock" type="number" min="0" required value="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:border-indigo-500 outline-none" />
+          </div>
+          <div>
+            <label for="form-min-stock" class="block text-xs font-semibold text-slate-700 mb-1">Batas Min.</label>
+            <input id="form-min-stock" type="number" min="1" required value="5" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:border-indigo-500 outline-none" />
+          </div>
+          <div>
+            <label for="form-unit" class="block text-xs font-semibold text-slate-700 mb-1">Satuan</label>
+            <input id="form-unit" type="text" required value="Pcs" placeholder="Pcs/Botol/Set" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="form-price" class="block text-xs font-semibold text-slate-700 mb-1">Harga Satuan (Rp) *</label>
+            <input id="form-price" type="number" min="0" step="500" required value="50000" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm tabular-nums focus:border-indigo-500 outline-none" />
+          </div>
+          <div>
+            <label for="form-supplier" class="block text-xs font-semibold text-slate-700 mb-1">Supplier</label>
+            <input id="form-supplier" type="text" placeholder="PT Astra Otoparts" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-indigo-500 outline-none" />
+          </div>
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+          <button id="cancel-item-modal-btn" type="button" class="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold">Batal</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-xs">Simpan Sparepart</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: KONFIRMASI HAPUS ================= -->
+  <div id="delete-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-sm p-6 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-slate-900 text-base">Hapus Sparepart?</h3>
+          <p id="delete-modal-desc" class="text-xs text-slate-500 mt-0.5">Item akan dihapus dari master inventori.</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="cancel-delete-btn" type="button" class="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold">Batal</button>
+        <button id="confirm-delete-btn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ================= STORAGE & INITIAL DEMO DATA =================
+      const STORAGE_KEY = 'bengkel_cms_wms_v1';
+
+      const DEFAULT_INVENTORY = [
+        { id: 'sp-1', barcode: '8991001001012', name: 'Oli Mesin Shell Helix HX7 10W-40 (1L)', category: 'Pelumas & Oli', rack: 'Rak A-01', stock: 34, minStock: 10, unit: 'Botol', price: 115000, supplier: 'PT Shell Indonesia', totalIn: 50, totalOut: 16 },
+        { id: 'sp-2', barcode: '8991001002040', name: 'Filter Oli Toyota Avanza / Rush Original', category: 'Filter & Busi', rack: 'Rak B-02', stock: 18, minStock: 8, unit: 'Pcs', price: 42000, supplier: 'PT Astra Otoparts', totalIn: 30, totalOut: 12 },
+        { id: 'sp-3', barcode: '8991001003092', name: 'Kampas Rem Depan Bendix General CT', category: 'Sistem Rem', rack: 'Rak C-01', stock: 6, minStock: 8, unit: 'Set', price: 245000, supplier: 'PT Bendix Indo', totalIn: 14, totalOut: 8 },
+        { id: 'sp-4', barcode: '8991001004129', name: 'Busi NGK Iridium IX CR8EIX', category: 'Filter & Busi', rack: 'Rak B-04', stock: 42, minStock: 15, unit: 'Pcs', price: 95000, supplier: 'PT NGK Busi', totalIn: 60, totalOut: 18 },
+        { id: 'sp-5', barcode: '8991001005201', name: 'Aki GS Astra MF NS60L (45Ah)', category: 'Kelistrikan & Aki', rack: 'Rak D-01', stock: 4, minStock: 5, unit: 'Unit', price: 980000, supplier: 'PT Astra Otoparts', totalIn: 10, totalOut: 6 },
+        { id: 'sp-6', barcode: '8991001006317', name: 'Minyak Rem Prestone DOT 4 (300ml)', category: 'Sistem Rem', rack: 'Rak C-03', stock: 22, minStock: 10, unit: 'Botol', price: 38000, supplier: 'CV Maju Jaya', totalIn: 32, totalOut: 10 },
+        { id: 'sp-7', barcode: '8991001007444', name: 'V-Belt Bando CVT Honda Vario 150', category: 'Transmisi & Belt', rack: 'Rak E-02', stock: 3, minStock: 6, unit: 'Pcs', price: 135000, supplier: 'PT Bando Indo', totalIn: 15, totalOut: 12 },
+        { id: 'sp-8', barcode: '8991001008550', name: 'Ban Luar Michelin Pilot Street 90/80-14', category: 'Ban & Kaki-Kaki', rack: 'Rak F-01', stock: 11, minStock: 4, unit: 'Pcs', price: 410000, supplier: 'PT Michelin Indo', totalIn: 18, totalOut: 7 },
+        { id: 'sp-9', barcode: '8991001009666', name: 'Oli Gardan Yamalube Gear Oil 150ml', category: 'Pelumas & Oli', rack: 'Rak A-03', stock: 48, minStock: 15, unit: 'Botol', price: 22000, supplier: 'PT Yamaha Indo', totalIn: 70, totalOut: 22 },
+        { id: 'sp-10', barcode: '8991001010778', name: 'Bearing Roda Depan SKF 6201-2RSH', category: 'Ban & Kaki-Kaki', rack: 'Rak F-04', stock: 0, minStock: 10, unit: 'Pcs', price: 48000, supplier: 'PT SKF Indonesia', totalIn: 12, totalOut: 12 }
+      ];
+
+      function daysAgoISO(days, hour) {
+        const d = new Date();
+        d.setDate(d.getDate() - days);
+        d.setHours(hour || 10, Math.floor(Math.random() * 50), 0, 0);
+        return d.toISOString();
+      }
+
+      const DEFAULT_TRANSACTIONS = [
+        { id: 'TX-2026-101', timestamp: daysAgoISO(5, 9), type: 'IN', barcode: '8991001001012', itemName: 'Oli Mesin Shell Helix HX7 10W-40 (1L)', qty: 24, stockBefore: 16, stockAfter: 40, value: 2760000, ref: 'PO-2026-081', pic: 'Budi Santoso', note: 'Restock mingguan supplier Shell' },
+        { id: 'TX-2026-102', timestamp: daysAgoISO(4, 14), type: 'OUT', barcode: '8991001001012', itemName: 'Oli Mesin Shell Helix HX7 10W-40 (1L)', qty: 6, stockBefore: 40, stockAfter: 34, value: 690000, ref: 'WO-2026-412', pic: 'Rudi Mekanik', note: 'Servis armada operasional' },
+        { id: 'TX-2026-103', timestamp: daysAgoISO(3, 11), type: 'IN', barcode: '8991001002040', itemName: 'Filter Oli Toyota Avanza / Rush Original', qty: 15, stockBefore: 8, stockAfter: 23, value: 630000, ref: 'PO-2026-084', pic: 'Budi Santoso', note: 'Kiriman PT Astra Otoparts' },
+        { id: 'TX-2026-104', timestamp: daysAgoISO(2, 16), type: 'OUT', barcode: '8991001002040', itemName: 'Filter Oli Toyota Avanza / Rush Original', qty: 5, stockBefore: 23, stockAfter: 18, value: 210000, ref: 'WO-2026-419', pic: 'Andi Pratama', note: 'Ganti oli & filter 5 unit' },
+        { id: 'TX-2026-105', timestamp: daysAgoISO(1, 10), type: 'OUT', barcode: '8991001003092', itemName: 'Kampas Rem Depan Bendix General CT', qty: 3, stockBefore: 9, stockAfter: 6, value: 735000, ref: 'WO-2026-425', pic: 'Rudi Mekanik', note: 'Perbaikan rem KT 8821 BC' },
+        { id: 'TX-2026-106', timestamp: daysAgoISO(1, 15), type: 'IN', barcode: '8991001009666', itemName: 'Oli Gardan Yamalube Gear Oil 150ml', qty: 20, stockBefore: 28, stockAfter: 48, value: 440000, ref: 'PO-2026-089', pic: 'Siti Rahma', note: 'Masuk gudang rak A-03' },
+        { id: 'TX-2026-107', timestamp: daysAgoISO(0, 9), type: 'OUT', barcode: '8991001007444', itemName: 'V-Belt Bando CVT Honda Vario 150', qty: 2, stockBefore: 5, stockAfter: 3, value: 270000, ref: 'WO-2026-431', pic: 'Andi Pratama', note: 'Servis CVT pelanggan' }
+      ];
+
+      // ================= STATE =================
+      const state = {
+        activeView: 'dashboard',
+        scanMode: 'IN', // 'IN' | 'OUT'
+        soundEnabled: true,
+        inventory: [],
+        transactions: [],
+        scanBatch: [], // { itemId, barcode, name, rack, unit, price, currentStock, qty }
+        selectedLabelIds: new Set(),
+        deleteTargetId: null,
+        cameraActive: false,
+        cameraStream: null,
+        cameraInterval: null,
+        lastCameraCode: '',
+        lastCameraTime: 0
+      };
+
+      let movementChart = null;
+      let audioCtx = null;
+
+      // ================= HELPERS =================
+      function formatRupiah(num) {
+        const val = Number(num) || 0;
+        return 'Rp ' + val.toLocaleString('id-ID');
+      }
+
+      function formatDateTime(iso) {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return '-';
+        return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' +
+          d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            inventory: state.inventory,
+            transactions: state.transactions
+          }));
+        } catch (e) {
+          // Ignore storage quota / sandbox restrictions
+        }
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.inventory) && parsed.inventory.length > 0) {
+              state.inventory = parsed.inventory;
+              state.transactions = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+              return;
+            }
+          }
+        } catch (e) {
+          // Fallback to defaults
+        }
+        state.inventory = JSON.parse(JSON.stringify(DEFAULT_INVENTORY));
+        state.transactions = JSON.parse(JSON.stringify(DEFAULT_TRANSACTIONS));
+      }
+
+      // Synthesized scanner beep sound
+      function playBeep(type) {
+        if (!state.soundEnabled) return;
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          if (!audioCtx) audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          const now = audioCtx.currentTime;
+          if (type === 'error') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.linearRampToValueAtTime(160, now + 0.18);
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+            osc.start(now);
+            osc.stop(now + 0.22);
+          } else if (type === 'confirm') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, now);
+            osc.frequency.setValueAtTime(1320, now + 0.08);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.start(now);
+            osc.stop(now + 0.24);
+          } else {
+            // Crisp retail barcode scanner beep
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(type === 'OUT' ? 1480 : 1850, now);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.start(now);
+            osc.stop(now + 0.09);
+          }
+        } catch (e) {
+          // Audio blocked or unsupported
+        }
+      }
+
+      // Deterministic crisp SVG barcode visual generator
+      function generateBarcodeSVG(code, height) {
+        const h = height || 40;
+        const text = String(code || '000000');
+        let bars = [];
+        // Start guard
+        bars.push(2, 1, 2, 1);
+        for (let i = 0; i < text.length; i++) {
+          const ch = text.charCodeAt(i);
+          bars.push(((ch >> 0) & 3) + 1);
+          bars.push(((ch >> 2) & 1) + 1);
+          bars.push(((ch >> 3) & 3) + 1);
+          bars.push(((ch >> 5) & 1) + 1);
+        }
+        // End guard
+        bars.push(2, 1, 2);
+
+        let x = 4;
+        let rects = '';
+        for (let i = 0; i < bars.length; i++) {
+          const w = bars[i] * 1.35;
+          if (i % 2 === 0) {
+            rects += `<rect x="${x.toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${h}" fill="#0f172a" />`;
+          }
+          x += w;
+        }
+        const totalW = Math.ceil(x + 4);
+        return `<svg viewBox="0 0 ${totalW} ${h}" class="w-full h-10 max-w-full" preserveAspectRatio="none" aria-hidden="true">${rects}</svg>`;
+      }
+
+      function showToast(message, variant) {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const colors = {
+          success: 'bg-slate-900 text-white border-emerald-500/60',
+          error: 'bg-rose-950 text-rose-50 border-rose-500/60',
+          info: 'bg-slate-900 text-white border-indigo-500/60'
+        };
+        const iconName = variant === 'error' ? 'alert-circle' : variant === 'info' ? 'info' : 'check-circle-2';
+        const iconColor = variant === 'error' ? 'text-rose-400' : variant === 'info' ? 'text-indigo-400' : 'text-emerald-400';
+
+        el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-200 ${colors[variant] || colors.info}`;
+        el.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 shrink-0 ${iconColor}"></i><span class="flex-1">${escapeHtml(message)}</span>`;
+        container.appendChild(el);
+        if (window.lucide) window.lucide.createIcons({ nodes: [el] });
+
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(8px)';
+          setTimeout(() => el.remove(), 220);
+        }, 3000);
+      }
+
+      function getStockStatus(item) {
+        if (item.stock <= 0) return { key: 'HABIS', label: 'Habis', cls: 'bg-rose-100 text-rose-700' };
+        if (item.stock <= item.minStock) return { key: 'MENIPIS', label: 'Menipis', cls: 'bg-amber-100 text-amber-800' };
+        return { key: 'AMAN', label: 'Aman', cls: 'bg-emerald-100 text-emerald-700' };
+      }
+
+      // ================= NAVIGATION =================
+      const VIEW_META = {
+        dashboard: { title: 'Dashboard Inventori', subtitle: 'Ringkasan stok sparepart dan arus barang berbasis scan barcode' },
+        scanner: { title: 'Scan Barcode Masuk & Keluar', subtitle: 'Hitung barang masuk & keluar otomatis dari setiap scan barcode' },
+        inventory: { title: 'Master Sparepart Bengkel', subtitle: 'Kelola daftar suku cadang, lokasi rak, stok minimum, dan harga' },
+        history: { title: 'Riwayat Barang Masuk & Keluar', subtitle: 'Audit lengkap seluruh pergerakan stok hasil scan barcode' },
+        labels: { title: 'Cetak Label Barcode', subtitle: 'Siapkan stiker barcode untuk rak gudang & kemasan sparepart' }
+      };
+
+      function switchView(viewName) {
+        state.activeView = viewName;
+        if (viewName !== 'scanner' && state.cameraActive) {
+          stopCamera();
+        }
+        document.querySelectorAll('.view-section').forEach(sec => {
+          sec.classList.toggle('hidden', sec.id !== 'view-' + viewName);
+        });
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const active = btn.dataset.nav === viewName;
+          btn.classList.toggle('bg-indigo-600', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('shadow-sm', active);
+          btn.classList.toggle('text-slate-300', !active);
+          btn.classList.toggle('hover:bg-slate-800', !active);
+          btn.classList.toggle('hover:text-white', !active);
+        });
+
+        const meta = VIEW_META[viewName] || VIEW_META.dashboard;
+        document.getElementById('page-title').textContent = meta.title;
+        document.getElementById('page-subtitle').textContent = meta.subtitle;
+
+        closeMobileSidebar();
+        renderAll();
+
+        if (viewName === 'scanner') {
+          setTimeout(() => {
+            const inp = document.getElementById('barcode-input');
+            if (inp) inp.focus();
+          }, 80);
+        }
+      }
+
+      function openMobileSidebar() {
+        document.getElementById('sidebar').classList.remove('-translate-x-full');
+        document.getElementById('sidebar-backdrop').classList.remove('hidden');
+      }
+
+      function closeMobileSidebar() {
+        document.getElementById('sidebar').classList.add('-translate-x-full');
+        document.getElementById('sidebar-backdrop').classList.add('hidden');
+      }
+
+      // ================= SCANNER LOGIC =================
+      function setScanMode(mode) {
+        state.scanMode = mode;
+        const isIn = mode === 'IN';
+
+        const inBtn = document.getElementById('mode-in-btn');
+        const outBtn = document.getElementById('mode-out-btn');
+        const card = document.getElementById('scanner-input-card');
+        const dot = document.getElementById('scanner-mode-dot');
+        const label = document.getElementById('scanner-mode-label');
+        const submitBtn = document.getElementById('manual-scan-submit');
+        const badge = document.getElementById('summary-mode-badge');
+        const confirmBtn = document.getElementById('confirm-batch-btn');
+        const confirmLabel = document.getElementById('confirm-batch-label');
+
+        if (isIn) {
+          inBtn.className = 'px-4 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition bg-emerald-600 text-white shadow-sm';
+          outBtn.className = 'px-4 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition text-slate-600 hover:text-slate-900';
+          card.className = 'bg-white rounded-2xl border-2 border-emerald-500/40 p-5 shadow-xs transition-colors';
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse';
+          label.className = 'text-sm font-bold text-emerald-700';
+          label.textContent = 'Mode Aktif: BARANG MASUK (+Stok)';
+          submitBtn.className = 'px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition shrink-0';
+          badge.className = 'px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold';
+          badge.textContent = 'MASUK (+STOK)';
+          confirmBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition';
+          confirmLabel.textContent = 'Konfirmasi Barang Masuk';
+        } else {
+          outBtn.className = 'px-4 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition bg-rose-600 text-white shadow-sm';
+          inBtn.className = 'px-4 py-2.5 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition text-slate-600 hover:text-slate-900';
+          card.className = 'bg-white rounded-2xl border-2 border-rose-500/40 p-5 shadow-xs transition-colors';
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse';
+          label.className = 'text-sm font-bold text-rose-700';
+          label.textContent = 'Mode Aktif: BARANG KELUAR (-Stok)';
+          submitBtn.className = 'px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition shrink-0';
+          badge.className = 'px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-bold';
+          badge.textContent = 'KELUAR (-STOK)';
+          confirmBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition';
+          confirmLabel.textContent = 'Konfirmasi Barang Keluar';
+        }
+
+        // Clamp existing batch quantities if switching to OUT
+        if (!isIn) {
+          state.scanBatch = state.scanBatch.filter(b => {
+            const inv = state.inventory.find(i => i.id === b.itemId);
+            if (!inv || inv.stock <= 0) return false;
+            if (b.qty > inv.stock) b.qty = inv.stock;
+            return true;
+          });
+        }
+
+        renderScannerView();
+      }
+
+      function processBarcodeScan(rawCode, qtyOverride) {
+        const code = String(rawCode || '').trim();
+        if (!code) return;
+
+        const qtyAdd = Math.max(1, parseInt(qtyOverride || document.getElementById('scan-qty-multiplier').value, 10) || 1);
+        const item = state.inventory.find(i => i.barcode.toLowerCase() === code.toLowerCase());
+        const feedback = document.getElementById('last-scan-feedback');
+
+        if (!item) {
+          playBeep('error');
+          feedback.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-900';
+          feedback.innerHTML = `
+            <span class="flex items-center gap-2">
+              <i data-lucide="help-circle" class="w-4 h-4 text-amber-600 shrink-0"></i>
+              <span>Barcode <strong class="font-mono">${escapeHtml(code)}</strong> belum terdaftar di master sparepart.</span>
+            </span>
+            <button type="button" id="quick-register-barcode-btn" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Daftarkan Sekarang</button>
+          `;
+          feedback.classList.remove('hidden');
+          if (window.lucide) window.lucide.createIcons({ nodes: [feedback] });
+          const regBtn = document.getElementById('quick-register-barcode-btn');
+          if (regBtn) {
+            regBtn.addEventListener('click', () => openItemModal(null, code));
+          }
+          showToast(`Barcode ${code} tidak ditemukan`, 'error');
+          return;
+        }
+
+        const existing = state.scanBatch.find(b => b.itemId === item.id);
+        const nextQty = (existing ? existing.qty : 0) + qtyAdd;
+
+        if (state.scanMode === 'OUT' && nextQty > item.stock) {
+          playBeep('error');
+          feedback.className = 'mt-3 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-800';
+          feedback.innerHTML = `<i data-lucide="alert-octagon" class="w-4 h-4 text-rose-600 shrink-0"></i><span>Stok <strong>${escapeHtml(item.name)}</strong> tidak cukup! Tersedia: <strong>${item.stock} ${escapeHtml(item.unit)}</strong>.</span>`;
+          feedback.classList.remove('hidden');
+          if (window.lucide) window.lucide.createIcons({ nodes: [feedback] });
+          showToast(`Stok ${item.name} tidak mencukupi (${item.stock} tersisa)`, 'error');
+          return;
+        }
+
+        if (existing) {
+          existing.qty = nextQty;
+          existing.justScanned = true;
+        } else {
+          state.scanBatch.unshift({
+            itemId: item.id,
+            barcode: item.barcode,
+            name: item.name,
+            rack: item.rack,
+            unit: item.unit,
+            price: item.price,
+            qty: qtyAdd,
+            justScanned: true
+          });
+        }
+
+        playBeep(state.scanMode);
+
+        const isIn = state.scanMode === 'IN';
+        feedback.className = `mt-3 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-2 ${isIn ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-rose-50 border border-rose-200 text-rose-900'}`;
+        feedback.innerHTML = `
+          <span class="flex items-center gap-2">
+            <i data-lucide="check-circle-2" class="w-4 h-4 ${isIn ? 'text-emerald-600' : 'text-rose-600'} shrink-0"></i>
+            <span>Berhasil scan: <strong>${escapeHtml(item.name)}</strong> (<span class="font-mono">${escapeHtml(item.barcode)}</span>)</span>
+          </span>
+          <span class="font-bold tabular-nums shrink-0">${isIn ? '+' : '-'}${qtyAdd} ${escapeHtml(item.unit)}</span>
+        `;
+        feedback.classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons({ nodes: [feedback] });
+
+        renderScannerView();
+        updateNavBadges();
+
+        // Clear animation flag after render
+        setTimeout(() => {
+          state.scanBatch.forEach(b => { b.justScanned = false; });
+        }, 700);
+      }
+
+      function confirmScanBatch() {
+        if (state.scanBatch.length === 0) return;
+
+        const isIn = state.scanMode === 'IN';
+        const refInput = document.getElementById('tx-ref-input').value.trim();
+        const picInput = document.getElementById('tx-pic-input').value.trim() || 'Admin Gudang';
+        const noteInput = document.getElementById('tx-note-input').value.trim();
+        const nowIso = new Date().toISOString();
+        const defaultRef = (isIn ? 'PO-' : 'WO-') + new Date().getFullYear() + '-' + String(state.transactions.length + 101).padStart(3, '0');
+        const refVal = refInput || defaultRef;
+
+        let totalUnits = 0;
+        let countItems = 0;
+
+        state.scanBatch.forEach((b, idx) => {
+          const inv = state.inventory.find(i => i.id === b.itemId);
+          if (!inv) return;
+
+          const before = inv.stock;
+          const after = isIn ? before + b.qty : Math.max(0, before - b.qty);
+          inv.stock = after;
+          if (isIn) {
+            inv.totalIn = (inv.totalIn || 0) + b.qty;
+          } else {
+            inv.totalOut = (inv.totalOut || 0) + b.qty;
+          }
+
+          state.transactions.unshift({
+            id: 'TX-' + Date.now().toString().slice(-6) + '-' + (idx + 1),
+            timestamp: nowIso,
+            type: state.scanMode,
+            barcode: inv.barcode,
+            itemName: inv.name,
+            qty: b.qty,
+            stockBefore: before,
+            stockAfter: after,
+            value: b.qty * inv.price,
+            ref: refVal,
+            pic: picInput,
+            note: noteInput || (isIn ? 'Barang masuk via scan barcode' : 'Pengeluaran bengkel via scan barcode')
+          });
+
+          totalUnits += b.qty;
+          countItems++;
+        });
+
+        state.scanBatch = [];
+        document.getElementById('tx-ref-input').value = '';
+        document.getElementById('tx-note-input').value = '';
+        document.getElementById('last-scan-feedback').classList.add('hidden');
+
+        saveState();
+        playBeep('confirm');
+        showToast(`${isIn ? 'Barang Masuk' : 'Barang Keluar'} tersimpan (${countItems} SKU, ${totalUnits} unit)`, 'success');
+        renderAll();
+      }
+
+      // ================= LIVE CAMERA BARCODE SCANNER =================
+      async function startCamera() {
+        const panel = document.getElementById('camera-panel');
+        const video = document.getElementById('camera-video');
+        const statusText = document.getElementById('camera-status-text');
+        const fallback = document.getElementById('camera-fallback-msg');
+        const fallbackText = document.getElementById('camera-fallback-text');
+        const btnLabel = document.getElementById('camera-btn-label');
+
+        panel.classList.remove('hidden');
+        fallback.classList.add('hidden');
+        statusText.textContent = 'Meminta izin akses kamera...';
+        btnLabel.textContent = 'Matikan Kamera';
+        state.cameraActive = true;
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          fallbackText.textContent = 'Browser ini tidak mendukung akses kamera langsung.';
+          fallback.classList.remove('hidden');
+          statusText.textContent = 'Kamera tidak tersedia';
+          return;
+        }
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' },
+            audio: false
+          });
+          state.cameraStream = stream;
+          video.srcObject = stream;
+          await video.play();
+
+          if ('BarcodeDetector' in window) {
+            statusText.textContent = 'Kamera aktif — Arahkan barcode ke kotak panduan';
+            const detector = new window.BarcodeDetector({
+              formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'qr_code']
+            });
+            if (state.cameraInterval) clearInterval(state.cameraInterval);
+            state.cameraInterval = setInterval(async () => {
+              if (!state.cameraActive || video.readyState < 2) return;
+              try {
+                const codes = await detector.detect(video);
+                if (codes && codes.length > 0) {
+                  const val = codes[0].rawValue;
+                  const now = Date.now();
+                  // 1.5s debounce for same barcode on camera
+                  if (val && (val !== state.lastCameraCode || now - state.lastCameraTime > 1500)) {
+                    state.lastCameraCode = val;
+                    state.lastCameraTime = now;
+                    processBarcodeScan(val);
+                  }
+                }
+              } catch (err) {
+                // Ignore frame decode error
+              }
+            }, 350);
+          } else {
+            statusText.textContent = 'Kamera aktif (Gunakan Chrome/Edge terbaru untuk deteksi otomatis atau ketik kode)';
+          }
+        } catch (err) {
+          fallbackText.textContent = 'Akses kamera ditolak atau perangkat kamera tidak terdeteksi di jendela ini.';
+          fallback.classList.remove('hidden');
+          statusText.textContent = 'Kamera tidak aktif';
+        }
+      }
+
+      function stopCamera() {
+        state.cameraActive = false;
+        if (state.cameraInterval) {
+          clearInterval(state.cameraInterval);
+          state.cameraInterval = null;
+        }
+        if (state.cameraStream) {
+          state.cameraStream.getTracks().forEach(t => t.stop());
+          state.cameraStream = null;
+        }
+        const video = document.getElementById('camera-video');
+        if (video) video.srcObject = null;
+        document.getElementById('camera-panel').classList.add('hidden');
+        document.getElementById('camera-btn-label').textContent = 'Buka Kamera Scan';
+      }
+
+      // ================= RENDERING =================
+      function updateNavBadges() {
+        const batchBadge = document.getElementById('nav-batch-badge');
+        const totalBatchQty = state.scanBatch.reduce((acc, b) => acc + b.qty, 0);
+        if (totalBatchQty > 0) {
+          batchBadge.textContent = totalBatchQty;
+          batchBadge.classList.remove('hidden');
+        } else {
+          batchBadge.classList.add('hidden');
+        }
+
+        const lowCount = state.inventory.filter(i => i.stock <= i.minStock).length;
+        const lowBadge = document.getElementById('nav-low-badge');
+        if (lowCount > 0) {
+          lowBadge.textContent = lowCount;
+          lowBadge.classList.remove('hidden');
+        } else {
+          lowBadge.classList.add('hidden');
+        }
+      }
+
+      function renderDashboard() {
+        const totalUnits = state.inventory.reduce((s, i) => s + (i.stock || 0), 0);
+        const totalSkus = state.inventory.length;
+        const totalValue = state.inventory.reduce((s, i) => s + ((i.stock || 0) * (i.price || 0)), 0);
+        const lowItems = state.inventory.filter(i => i.stock <= i.minStock);
+
+        const txIn = state.transactions.filter(t => t.type === 'IN');
+        const txOut = state.transactions.filter(t => t.type === 'OUT');
+        const sumIn = txIn.reduce((s, t) => s + t.qty, 0);
+        const sumOut = txOut.reduce((s, t) => s + t.qty, 0);
+
+        document.getElementById('kpi-total-units').textContent = totalUnits.toLocaleString('id-ID');
+        document.getElementById('kpi-total-skus').textContent = totalSkus.toLocaleString('id-ID');
+        document.getElementById('kpi-total-in').textContent = sumIn.toLocaleString('id-ID');
+        document.getElementById('kpi-count-in').textContent = txIn.length.toLocaleString('id-ID');
+        document.getElementById('kpi-total-out').textContent = sumOut.toLocaleString('id-ID');
+        document.getElementById('kpi-count-out').textContent = txOut.length.toLocaleString('id-ID');
+        document.getElementById('kpi-total-value').textContent = formatRupiah(totalValue);
+        document.getElementById('kpi-low-stock-text').textContent = lowItems.length > 0
+          ? `${lowItems.length} item perlu restock`
+          : 'Semua stok dalam kondisi aman';
+
+        // Low stock list
+        document.getElementById('low-stock-pill').textContent = `${lowItems.length} Item`;
+        const lowListEl = document.getElementById('low-stock-list');
+        if (lowItems.length === 0) {
+          lowListEl.innerHTML = `
+            <div class="text-center py-10 text-slate-400">
+              <i data-lucide="shield-check" class="w-8 h-8 mx-auto mb-2 text-emerald-500"></i>
+              <p class="text-xs font-medium">Semua stok sparepart aman</p>
+            </div>
+          `;
+        } else {
+          lowListEl.innerHTML = lowItems.map(item => {
+            const st = getStockStatus(item);
+            return `
+              <div class="p-3 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(item.name)}</div>
+                  <div class="text-[11px] text-slate-500 font-mono mt-0.5">${escapeHtml(item.barcode)} • ${escapeHtml(item.rack)}</div>
+                  <div class="mt-1 flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold ${st.cls}">Sisa ${item.stock} ${escapeHtml(item.unit)}</span>
+                    <span class="text-[10px] text-slate-400">Min: ${item.minStock}</span>
+                  </div>
+                </div>
+                <button type="button" data-restock-barcode="${escapeHtml(item.barcode)}" class="restock-btn px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shrink-0 transition">
+                  + Scan
+                </button>
+              </div>
+            `;
+          }).join('');
+        }
+
+        // Recent activity
+        const recentBody = document.getElementById('recent-activity-body');
+        const recent = state.transactions.slice(0, 6);
+        if (recent.length === 0) {
+          recentBody.innerHTML = `<tr><td colspan="6" class="px-5 py-8 text-center text-slate-400 text-xs">Belum ada aktivitas scan barcode</td></tr>`;
+        } else {
+          recentBody.innerHTML = recent.map(tx => {
+            const isIn = tx.type === 'IN';
+            return `
+              <tr class="hover:bg-slate-50/70 transition">
+                <td class="px-5 py-3 text-xs text-slate-500 whitespace-nowrap">${formatDateTime(tx.timestamp)}</td>
+                <td class="px-5 py-3 whitespace-nowrap">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${isIn ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                    ${isIn ? 'MASUK' : 'KELUAR'}
+                  </span>
+                </td>
+                <td class="px-5 py-3">
+                  <div class="font-semibold text-slate-900 text-xs sm:text-sm">${escapeHtml(tx.itemName)}</div>
+                  <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(tx.barcode)}</div>
+                </td>
+                <td class="px-5 py-3 text-right font-bold tabular-nums whitespace-nowrap ${isIn ? 'text-emerald-700' : 'text-rose-700'}">
+                  ${isIn ? '+' : '-'}${tx.qty}
+                </td>
+                <td class="px-5 py-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">${tx.stockBefore} &rarr; <strong>${tx.stockAfter}</strong></td>
+                <td class="px-5 py-3 text-xs text-slate-600 whitespace-nowrap">
+                  <div class="font-medium text-slate-800">${escapeHtml(tx.pic)}</div>
+                  <div class="text-[11px] text-slate-400">${escapeHtml(tx.ref)}</div>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        renderMovementChart();
+      }
+
+      function renderMovementChart() {
+        const canvas = document.getElementById('movement-chart');
+        if (!canvas || typeof window.Chart === 'undefined') return;
+
+        // Build last 7 days buckets
+        const labels = [];
+        const dayKeys = [];
+        const inSeries = [];
+        const outSeries = [];
+
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date();
+          d.setDate(d.getDate() - i);
+          const key = d.toISOString().slice(0, 10);
+          dayKeys.push(key);
+          labels.push(d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric' }));
+          inSeries.push(0);
+          outSeries.push(0);
+        }
+
+        state.transactions.forEach(tx => {
+          const key = String(tx.timestamp || '').slice(0, 10);
+          const idx = dayKeys.indexOf(key);
+          if (idx !== -1) {
+            if (tx.type === 'IN') inSeries[idx] += tx.qty;
+            else outSeries[idx] += tx.qty;
+          }
+        });
+
+        if (movementChart) {
+          movementChart.data.labels = labels;
+          movementChart.data.datasets[0].data = inSeries;
+          movementChart.data.datasets[1].data = outSeries;
+          movementChart.update();
+          return;
+        }
+
+        movementChart = new window.Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: 'Barang Masuk (Scan)',
+                data: inSeries,
+                backgroundColor: '#10b981',
+                borderRadius: 6,
+                maxBarThickness: 28
+              },
+              {
+                label: 'Barang Keluar (Scan)',
+                data: outSeries,
+                backgroundColor: '#f43f5e',
+                borderRadius: 6,
+                maxBarThickness: 28
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: '#0f172a',
+                padding: 10,
+                cornerRadius: 8
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#64748b', font: { size: 11 } } },
+              y: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { precision: 0, color: '#64748b', font: { size: 11 } } }
+            }
+          }
+        });
+      }
+
+      function renderScannerView() {
+        const isIn = state.scanMode === 'IN';
+        const tbody = document.getElementById('batch-table-body');
+        const countPill = document.getElementById('batch-item-count-pill');
+        const clearBtn = document.getElementById('clear-batch-btn');
+        const confirmBtn = document.getElementById('confirm-batch-btn');
+
+        countPill.textContent = `${state.scanBatch.length} SKU`;
+        clearBtn.disabled = state.scanBatch.length === 0;
+        confirmBtn.disabled = state.scanBatch.length === 0;
+
+        if (state.scanBatch.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="px-5 py-12 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                  <i data-lucide="scan-barcode" class="w-6 h-6"></i>
+                </div>
+                <p class="text-sm font-semibold text-slate-700">Belum ada barcode yang di-scan</p>
+                <p class="text-xs text-slate-400 mt-1">Gunakan scanner USB, kamera, atau klik kartu simulasi di bawah</p>
+              </td>
+            </tr>
+          `;
+        } else {
+          tbody.innerHTML = state.scanBatch.map(b => {
+            const inv = state.inventory.find(i => i.id === b.itemId);
+            const currentStock = inv ? inv.stock : 0;
+            const afterStock = isIn ? currentStock + b.qty : Math.max(0, currentStock - b.qty);
+            const subtotal = b.qty * b.price;
+            const rowFlash = b.justScanned ? (isIn ? 'flash-in' : 'flash-out') : '';
+            return `
+              <tr class="${rowFlash}">
+                <td class="px-4 py-3">
+                  <div class="font-semibold text-slate-900 text-xs sm:text-sm">${escapeHtml(b.name)}</div>
+                  <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(b.barcode)} • ${escapeHtml(b.rack)}</div>
+                </td>
+                <td class="px-4 py-3 text-center text-xs font-medium text-slate-600 tabular-nums">${currentStock}</td>
+                <td class="px-4 py-3">
+                  <div class="flex items-center justify-center gap-1.5">
+                    <button type="button" data-batch-dec="${b.itemId}" class="w-7 h-7 rounded-lg border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-600 font-bold">-</button>
+                    <span class="w-9 text-center font-bold tabular-nums text-sm ${isIn ? 'text-emerald-700' : 'text-rose-700'}">${b.qty}</span>
+                    <button type="button" data-batch-inc="${b.itemId}" class="w-7 h-7 rounded-lg border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-600 font-bold">+</button>
+                  </div>
+                </td>
+                <td class="px-4 py-3 text-center font-bold text-xs sm:text-sm tabular-nums ${isIn ? 'text-emerald-700' : 'text-rose-700'}">${afterStock}</td>
+                <td class="px-4 py-3 text-right font-semibold text-xs sm:text-sm tabular-nums text-slate-800 whitespace-nowrap">${formatRupiah(subtotal)}</td>
+                <td class="px-4 py-3 text-center">
+                  <button type="button" data-batch-remove="${b.itemId}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Hapus dari daftar">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        // Update summary panel
+        const totalQty = state.scanBatch.reduce((s, b) => s + b.qty, 0);
+        const totalVal = state.scanBatch.reduce((s, b) => s + (b.qty * b.price), 0);
+        document.getElementById('summary-unique-skus').textContent = state.scanBatch.length;
+        document.getElementById('summary-total-qty').textContent = totalQty;
+        document.getElementById('summary-total-value').textContent = formatRupiah(totalVal);
+
+        // Quick scan simulator grid
+        const simQuery = (document.getElementById('sim-filter-input').value || '').toLowerCase();
+        const simItems = state.inventory.filter(i =>
+          i.name.toLowerCase().includes(simQuery) || i.barcode.toLowerCase().includes(simQuery) || i.rack.toLowerCase().includes(simQuery)
+        );
+        const simGrid = document.getElementById('quick-scan-grid');
+        simGrid.innerHTML = simItems.map(item => `
+          <button type="button" data-sim-scan="${escapeHtml(item.barcode)}" class="sim-scan-card text-left p-3 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition group flex flex-col justify-between gap-2">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-mono font-bold text-indigo-600">${escapeHtml(item.barcode)}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 tabular-nums">Stok: ${item.stock}</span>
+              </div>
+              <div class="text-xs font-semibold text-slate-900 line-clamp-1 mt-1 group-hover:text-indigo-700">${escapeHtml(item.name)}</div>
+            </div>
+            <div class="bg-white rounded-lg p-1.5 border border-slate-100">
+              ${generateBarcodeSVG(item.barcode, 26)}
+            </div>
+          </button>
+        `).join('');
+      }
+
+      function renderInventoryView() {
+        // Populate categories once
+        const catSelect = document.getElementById('inv-category-filter');
+        const currentCat = catSelect.value;
+        const cats = Array.from(new Set(state.inventory.map(i => i.category))).sort();
+        catSelect.innerHTML = '<option value="ALL">Semua Kategori</option>' +
+          cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        if (cats.includes(currentCat)) catSelect.value = currentCat;
+
+        const q = (document.getElementById('inv-search-input').value || '').toLowerCase();
+        const cat = catSelect.value;
+        const statusFilter = document.getElementById('inv-status-filter').value;
+
+        const filtered = state.inventory.filter(item => {
+          const matchQ = !q ||
+            item.name.toLowerCase().includes(q) ||
+            item.barcode.toLowerCase().includes(q) ||
+            item.rack.toLowerCase().includes(q) ||
+            (item.supplier || '').toLowerCase().includes(q);
+          const matchCat = cat === 'ALL' || item.category === cat;
+          const st = getStockStatus(item).key;
+          const matchSt = statusFilter === 'ALL' || st === statusFilter;
+          return matchQ && matchCat && matchSt;
+        });
+
+        const tbody = document.getElementById('inventory-table-body');
+        if (filtered.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="8" class="px-5 py-10 text-center text-slate-400 text-sm">Tidak ada sparepart yang sesuai filter</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filtered.map(item => {
+          const st = getStockStatus(item);
+          return `
+            <tr class="hover:bg-slate-50/70 transition">
+              <td class="px-5 py-3.5">
+                <div class="font-semibold text-slate-900 text-sm">${escapeHtml(item.name)}</div>
+                <div class="text-xs text-slate-500 font-mono mt-0.5">${escapeHtml(item.barcode)}</div>
+              </td>
+              <td class="px-4 py-3.5 whitespace-nowrap">
+                <div class="text-xs font-medium text-slate-800">${escapeHtml(item.category)}</div>
+                <div class="text-[11px] text-slate-400">${escapeHtml(item.rack)}</div>
+              </td>
+              <td class="px-4 py-3.5 text-center whitespace-nowrap">
+                <span class="font-bold text-slate-900 tabular-nums">${item.stock}</span>
+                <span class="text-xs text-slate-400 ml-0.5">${escapeHtml(item.unit)}</span>
+              </td>
+              <td class="px-4 py-3.5 text-center text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">+${item.totalIn || 0}</td>
+              <td class="px-4 py-3.5 text-center text-xs font-semibold text-rose-700 tabular-nums whitespace-nowrap">-${item.totalOut || 0}</td>
+              <td class="px-4 py-3.5 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">${formatRupiah(item.price)}</td>
+              <td class="px-4 py-3.5 text-center whitespace-nowrap">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.cls}">${st.label}</span>
+              </td>
+              <td class="px-4 py-3.5 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1">
+                  <button type="button" data-edit-item="${item.id}" class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition" title="Edit Sparepart">
+                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-delete-item="${item.id}" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition" title="Hapus Sparepart">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      function renderHistoryView() {
+        const q = (document.getElementById('hist-search-input').value || '').toLowerCase();
+        const typeFilter = document.getElementById('hist-type-filter').value;
+
+        const filtered = state.transactions.filter(tx => {
+          const matchType = typeFilter === 'ALL' || tx.type === typeFilter;
+          const matchQ = !q ||
+            tx.itemName.toLowerCase().includes(q) ||
+            tx.barcode.toLowerCase().includes(q) ||
+            (tx.ref || '').toLowerCase().includes(q) ||
+            (tx.pic || '').toLowerCase().includes(q) ||
+            (tx.note || '').toLowerCase().includes(q);
+          return matchType && matchQ;
+        });
+
+        const sumIn = filtered.filter(t => t.type === 'IN').reduce((s, t) => s + t.qty, 0);
+        const sumOut = filtered.filter(t => t.type === 'OUT').reduce((s, t) => s + t.qty, 0);
+
+        document.getElementById('hist-total-logs').textContent = filtered.length.toLocaleString('id-ID');
+        document.getElementById('hist-sum-in').textContent = `+${sumIn.toLocaleString('id-ID')} unit`;
+        document.getElementById('hist-sum-out').textContent = `-${sumOut.toLocaleString('id-ID')} unit`;
+
+        const tbody = document.getElementById('history-table-body');
+        if (filtered.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" class="px-5 py-10 text-center text-slate-400 text-sm">Tidak ada riwayat transaksi</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filtered.map(tx => {
+          const isIn = tx.type === 'IN';
+          return `
+            <tr class="hover:bg-slate-50/70 transition">
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <div class="text-xs font-semibold text-slate-800">${formatDateTime(tx.timestamp)}</div>
+                <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(tx.id)}</div>
+              </td>
+              <td class="px-4 py-3.5 whitespace-nowrap">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isIn ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                  ${isIn ? 'BARANG MASUK' : 'BARANG KELUAR'}
+                </span>
+              </td>
+              <td class="px-4 py-3.5">
+                <div class="font-semibold text-slate-900 text-xs sm:text-sm">${escapeHtml(tx.itemName)}</div>
+                <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(tx.barcode)}</div>
+              </td>
+              <td class="px-4 py-3.5 text-right font-bold tabular-nums whitespace-nowrap ${isIn ? 'text-emerald-700' : 'text-rose-700'}">
+                ${isIn ? '+' : '-'}${tx.qty}
+              </td>
+              <td class="px-4 py-3.5 text-center text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                ${tx.stockBefore} &rarr; <strong class="text-slate-900">${tx.stockAfter}</strong>
+              </td>
+              <td class="px-4 py-3.5 text-right font-semibold text-xs sm:text-sm tabular-nums text-slate-800 whitespace-nowrap">${formatRupiah(tx.value)}</td>
+              <td class="px-4 py-3.5 text-xs">
+                <div class="font-semibold text-slate-800">${escapeHtml(tx.pic)} <span class="text-slate-400 font-normal">(${escapeHtml(tx.ref)})</span></div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(tx.note)}</div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      function renderLabelsView() {
+        const container = document.getElementById('print-area');
+        container.innerHTML = state.inventory.map(item => {
+          const checked = state.selectedLabelIds.has(item.id);
+          return `
+            <div class="bg-white rounded-2xl border-2 ${checked ? 'border-indigo-500 ring-2 ring-indigo-500/15' : 'border-slate-200'} p-4 shadow-xs flex flex-col justify-between gap-3 transition">
+              <div class="flex items-start justify-between gap-2">
+                <label class="flex items-start gap-2.5 cursor-pointer flex-1">
+                  <input type="checkbox" data-label-check="${item.id}" ${checked ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                  <div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-600">BENGKEL CMS • ${escapeHtml(item.rack)}</div>
+                    <div class="text-sm font-bold text-slate-900 leading-snug mt-0.5">${escapeHtml(item.name)}</div>
+                  </div>
+                </label>
+                <span class="text-xs font-bold text-slate-700 tabular-nums shrink-0">${formatRupiah(item.price)}</span>
+              </div>
+              <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/80 text-center">
+                ${generateBarcodeSVG(item.barcode, 44)}
+                <div class="font-mono text-xs font-bold tracking-widest text-slate-800 mt-1.5">${escapeHtml(item.barcode)}</div>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1 print:hidden">
+                <button type="button" data-copy-barcode="${escapeHtml(item.barcode)}" class="text-xs font-semibold text-slate-600 hover:text-indigo-600 flex items-center gap-1">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                  <span>Salin Kode</span>
+                </button>
+                <button type="button" data-quick-scan-from-label="${escapeHtml(item.barcode)}" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1">
+                  <i data-lucide="scan-barcode" class="w-3.5 h-3.5"></i>
+                  <span>Tes Scan</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderAll() {
+        updateNavBadges();
+        if (state.activeView === 'dashboard') renderDashboard();
+        if (state.activeView === 'scanner') renderScannerView();
+        if (state.activeView === 'inventory') renderInventoryView();
+        if (state.activeView === 'history') renderHistoryView();
+        if (state.activeView === 'labels') renderLabelsView();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      // ================= MODALS & CRUD =================
+      function openItemModal(item, prefillBarcode) {
+        const modal = document.getElementById('item-modal');
+        const title = document.getElementById('item-modal-title');
+        document.getElementById('edit-item-id').value = item ? item.id : '';
+        document.getElementById('form-barcode').value = item ? item.barcode : (prefillBarcode || '');
+        document.getElementById('form-name').value = item ? item.name : '';
+        document.getElementById('form-category').value = item ? item.category : 'Pelumas & Oli';
+        document.getElementById('form-rack').value = item ? item.rack : 'Rak A-01';
+        document.getElementById('form-stock').value = item ? item.stock : 0;
+        document.getElementById('form-min-stock').value = item ? item.minStock : 5;
+        document.getElementById('form-unit').value = item ? item.unit : 'Pcs';
+        document.getElementById('form-price').value = item ? item.price : 50000;
+        document.getElementById('form-supplier').value = item ? (item.supplier || '') : '';
+
+        title.textContent = item ? 'Edit Data Sparepart' : 'Tambah Sparepart Baru';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeItemModal() {
+        const modal = document.getElementById('item-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function openDeleteModal(itemId) {
+        const item = state.inventory.find(i => i.id === itemId);
+        if (!item) return;
+        state.deleteTargetId = itemId;
+        document.getElementById('delete-modal-desc').textContent = `Sparepart "${item.name}" (${item.barcode}) akan dihapus dari master inventori.`;
+        const modal = document.getElementById('delete-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeDeleteModal() {
+        state.deleteTargetId = null;
+        const modal = document.getElementById('delete-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      function exportTransactionsCSV() {
+        const headers = ['ID Transaksi', 'Waktu', 'Tipe', 'Barcode', 'Nama Sparepart', 'Qty', 'Stok Sebelum', 'Stok Sesudah', 'Nilai (Rp)', 'No Referensi', 'PIC', 'Catatan'];
+        const rows = state.transactions.map(tx => [
+          tx.id,
+          formatDateTime(tx.timestamp),
+          tx.type === 'IN' ? 'MASUK' : 'KELUAR',
+          tx.barcode,
+          tx.itemName,
+          tx.qty,
+          tx.stockBefore,
+          tx.stockAfter,
+          tx.value,
+          tx.ref,
+          tx.pic,
+          tx.note
+        ].map(v => '"' + String(v || '').replace(/"/g, '""') + '"').join(','));
+
+        const csv = [headers.join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `laporan_bengkel_cms_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Laporan CSV berhasil diunduh', 'success');
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(`Barcode ${text} disalin`, 'info')).catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(`Barcode ${text} disalin`, 'info');
+        } catch (e) {
+          showToast('Gagal menyalin kode', 'error');
+        }
+        ta.remove();
+      }
+
+      // ================= EVENT LISTENERS =================
+      function bindEvents() {
+        // Sidebar nav
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          btn.addEventListener('click', () => switchView(btn.dataset.nav));
+        });
+
+        document.getElementById('mobile-menu-btn').addEventListener('click', openMobileSidebar);
+        document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
+        document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+
+        document.getElementById('mobile-quick-scan-btn').addEventListener('click', () => {
+          switchView('scanner');
+        });
+
+        // Top action buttons
+        document.getElementById('top-scan-in-btn').addEventListener('click', () => {
+          setScanMode('IN');
+          switchView('scanner');
+        });
+        document.getElementById('top-scan-out-btn').addEventListener('click', () => {
+          setScanMode('OUT');
+          switchView('scanner');
+        });
+        document.getElementById('export-csv-btn').addEventListener('click', exportTransactionsCSV);
+        document.getElementById('hist-export-btn').addEventListener('click', exportTransactionsCSV);
+
+        // Sound toggle
+        document.getElementById('sound-toggle-btn').addEventListener('click', () => {
+          state.soundEnabled = !state.soundEnabled;
+          document.getElementById('sound-label').textContent = state.soundEnabled ? 'Beep ON' : 'Beep OFF';
+          const icon = document.getElementById('sound-icon');
+          icon.setAttribute('data-lucide', state.soundEnabled ? 'volume-2' : 'volume-x');
+          if (window.lucide) window.lucide.createIcons();
+          if (state.soundEnabled) playBeep('IN');
+        });
+
+        // Dashboard shortcuts
+        document.getElementById('view-all-history-btn').addEventListener('click', () => switchView('history'));
+        document.getElementById('low-stock-list').addEventListener('click', (e) => {
+          const btn = e.target.closest('.restock-btn');
+          if (!btn) return;
+          const barcode = btn.dataset.restockBarcode;
+          setScanMode('IN');
+          switchView('scanner');
+          processBarcodeScan(barcode, 5);
+        });
+
+        // Scanner mode switcher
+        document.getElementById('mode-in-btn').addEventListener('click', () => setScanMode('IN'));
+        document.getElementById('mode-out-btn').addEventListener('click', () => setScanMode('OUT'));
+
+        // Barcode scan form
+        document.getElementById('barcode-scan-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const inp = document.getElementById('barcode-input');
+          const code = inp.value.trim();
+          if (!code) return;
+          processBarcodeScan(code);
+          inp.value = '';
+          inp.focus();
+        });
+
+        // Camera toggle
+        document.getElementById('toggle-camera-btn').addEventListener('click', () => {
+          if (state.cameraActive) stopCamera();
+          else startCamera();
+        });
+        document.getElementById('close-camera-btn').addEventListener('click', stopCamera);
+
+        // Batch table actions (event delegation)
+        document.getElementById('batch-table-body').addEventListener('click', (e) => {
+          const dec = e.target.closest('[data-batch-dec]');
+          const inc = e.target.closest('[data-batch-inc]');
+          const rem = e.target.closest('[data-batch-remove]');
+
+          if (dec) {
+            const id = dec.dataset.batchDec;
+            const entry = state.scanBatch.find(b => b.itemId === id);
+            if (entry) {
+              if (entry.qty > 1) entry.qty--;
+              else state.scanBatch = state.scanBatch.filter(b => b.itemId !== id);
+              renderScannerView();
+              updateNavBadges();
+            }
+          } else if (inc) {
+            const id = inc.dataset.batchInc;
+            const entry = state.scanBatch.find(b => b.itemId === id);
+            const inv = state.inventory.find(i => i.id === id);
+            if (entry && inv) {
+              if (state.scanMode === 'OUT' && entry.qty >= inv.stock) {
+                playBeep('error');
+                showToast(`Maksimal stok tersedia: ${inv.stock}`, 'error');
+                return;
+              }
+              entry.qty++;
+              renderScannerView();
+              updateNavBadges();
+            }
+          } else if (rem) {
+            const id = rem.dataset.batchRemove;
+            state.scanBatch = state.scanBatch.filter(b => b.itemId !== id);
+            renderScannerView();
+            updateNavBadges();
+          }
+        });
+
+        document.getElementById('clear-batch-btn').addEventListener('click', () => {
+          state.scanBatch = [];
+          document.getElementById('last-scan-feedback').classList.add('hidden');
+          renderScannerView();
+          updateNavBadges();
+        });
+
+        document.getElementById('confirm-batch-btn').addEventListener('click', confirmScanBatch);
+
+        // Quick scan simulator
+        document.getElementById('sim-filter-input').addEventListener('input', renderScannerView);
+        document.getElementById('quick-scan-grid').addEventListener('click', (e) => {
+          const card = e.target.closest('[data-sim-scan]');
+          if (!card) return;
+          processBarcodeScan(card.dataset.simScan);
+        });
+
+        // Inventory filters & CRUD
+        document.getElementById('inv-search-input').addEventListener('input', renderInventoryView);
+        document.getElementById('inv-category-filter').addEventListener('change', renderInventoryView);
+        document.getElementById('inv-status-filter').addEventListener('change', renderInventoryView);
+        document.getElementById('add-item-btn').addEventListener('click', () => openItemModal(null));
+
+        document.getElementById('inventory-table-body').addEventListener('click', (e) => {
+          const editBtn = e.target.closest('[data-edit-item]');
+          const delBtn = e.target.closest('[data-delete-item]');
+          if (editBtn) {
+            const item = state.inventory.find(i => i.id === editBtn.dataset.editItem);
+            if (item) openItemModal(item);
+          } else if (delBtn) {
+            openDeleteModal(delBtn.dataset.deleteItem);
+          }
+        });
+
+        // Item modal form
+        document.getElementById('close-item-modal-btn').addEventListener('click', closeItemModal);
+        document.getElementById('cancel-item-modal-btn').addEventListener('click', closeItemModal);
+        document.getElementById('gen-barcode-btn').addEventListener('click', () => {
+          const rnd = '899100' + String(Math.floor(1000000 + Math.random() * 9000000));
+          document.getElementById('form-barcode').value = rnd;
+        });
+
+        document.getElementById('item-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const editId = document.getElementById('edit-item-id').value;
+          const barcode = document.getElementById('form-barcode').value.trim();
+          const name = document.getElementById('form-name').value.trim();
+          const category = document.getElementById('form-category').value;
+          const rack = document.getElementById('form-rack').value.trim();
+          const stock = Math.max(0, parseInt(document.getElementById('form-stock').value, 10) || 0);
+          const minStock = Math.max(1, parseInt(document.getElementById('form-min-stock').value, 10) || 5);
+          const unit = document.getElementById('form-unit').value.trim() || 'Pcs';
+          const price = Math.max(0, parseInt(document.getElementById('form-price').value, 10) || 0);
+          const supplier = document.getElementById('form-supplier').value.trim();
+
+          // Duplicate barcode check
+          const dup = state.inventory.find(i => i.barcode.toLowerCase() === barcode.toLowerCase() && i.id !== editId);
+          if (dup) {
+            showToast(`Barcode ${barcode} sudah digunakan oleh ${dup.name}`, 'error');
+            return;
+          }
+
+          if (editId) {
+            const existing = state.inventory.find(i => i.id === editId);
+            if (existing) {
+              Object.assign(existing, { barcode, name, category, rack, stock, minStock, unit, price, supplier });
+              showToast(`Data "${name}" berhasil diperbarui`, 'success');
+            }
+          } else {
+            state.inventory.unshift({
+              id: 'sp-' + Date.now(),
+              barcode,
+              name,
+              category,
+              rack,
+              stock,
+              minStock,
+              unit,
+              price,
+              supplier,
+              totalIn: stock,
+              totalOut: 0
+            });
+            showToast(`Sparepart "${name}" ditambahkan`, 'success');
+          }
+
+          saveState();
+          closeItemModal();
+          renderAll();
+        });
+
+        // Delete modal
+        document.getElementById('cancel-delete-btn').addEventListener('click', closeDeleteModal);
+        document.getElementById('confirm-delete-btn').addEventListener('click', () => {
+          if (state.deleteTargetId) {
+            state.inventory = state.inventory.filter(i => i.id !== state.deleteTargetId);
+            state.scanBatch = state.scanBatch.filter(b => b.itemId !== state.deleteTargetId);
+            saveState();
+            showToast('Sparepart berhasil dihapus', 'info');
+          }
+          closeDeleteModal();
+          renderAll();
+        });
+
+        // History filters
+        document.getElementById('hist-search-input').addEventListener('input', renderHistoryView);
+        document.getElementById('hist-type-filter').addEventListener('change', renderHistoryView);
+
+        // Labels view
+        document.getElementById('select-all-labels-btn').addEventListener('click', () => {
+          if (state.selectedLabelIds.size === state.inventory.length) {
+            state.selectedLabelIds.clear();
+          } else {
+            state.inventory.forEach(i => state.selectedLabelIds.add(i.id));
+          }
+          renderLabelsView();
+          if (window.lucide) window.lucide.createIcons();
+        });
+
+        document.getElementById('print-labels-btn').addEventListener('click', () => {
+          if (state.selectedLabelIds.size === 0) {
+            state.inventory.forEach(i => state.selectedLabelIds.add(i.id));
+            renderLabelsView();
+          }
+          window.print();
+        });
+
+        document.getElementById('print-area').addEventListener('click', (e) => {
+          const chk = e.target.closest('[data-label-check]');
+          const copyBtn = e.target.closest('[data-copy-barcode]');
+          const testBtn = e.target.closest('[data-quick-scan-from-label]');
+
+          if (chk) {
+            const id = chk.dataset.labelCheck;
+            if (chk.checked) state.selectedLabelIds.add(id);
+            else state.selectedLabelIds.delete(id);
+            renderLabelsView();
+            if (window.lucide) window.lucide.createIcons();
+          } else if (copyBtn) {
+            copyText(copyBtn.dataset.copyBarcode);
+          } else if (testBtn) {
+            switchView('scanner');
+            processBarcodeScan(testBtn.dataset.quickScanFromLabel);
+          }
+        });
+      }
+
+      // ================= INIT =================
+      loadState();
+      state.inventory.slice(0, 6).forEach(i => state.selectedLabelIds.add(i.id));
+      bindEvents();
+      setScanMode('IN');
+      switchView('dashboard');
+    })();
+  </script>
+</body>
+</html>
